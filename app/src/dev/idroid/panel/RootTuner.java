@@ -39,23 +39,26 @@ final class RootTuner {
                     "device_config set_sync_disabled_for_tests persistent 2>/dev/null; " +
                     "device_config put activity_manager max_phantom_processes 2147483647 2>/dev/null; " +
                     "settings put global settings_enable_monitor_phantom_procs false 2>/dev/null; " +
-                    // 2. Shield app, ikernel, and gpu-host from LMKD.
+                    // 2. Shield app and gpu-host from LMKD (avoid pinning all 180+ background iOS daemons at -900).
                     "echo -900 > /proc/" + appPid + "/oom_score_adj 2>/dev/null; " +
-                    "for p in $(pidof libikernel.so libgpuhost.so 2>/dev/null); do " +
+                    "for p in $(pidof libgpuhost.so 2>/dev/null); do " +
                     "  echo -900 > /proc/$p/oom_score_adj 2>/dev/null; " +
+                    "  renice -n -10 -p $p >/dev/null 2>&1; " +
+                    "  if [ -d /sys/devices/system/cpu/cpu7 ]; then taskset -p f8 $p >/dev/null 2>&1; fi; " +
                     "done; " +
-                    // 3. Pin gpu-host and ikernel to Oryon high-perf/prime cores (cpu3-7 on 8-core SM8975: mask 0xf8).
+                    // 3. Keep all libikernel.so (180+ iOS processes) spread across all 8 cores (0xff) so SM8975
+                    //    Prime cores (policy6) don't overheat and thermal-cap to 1.72 GHz.
                     "if [ -d /sys/devices/system/cpu/cpu7 ]; then " +
-                    "  for p in $(pidof libgpuhost.so libikernel.so 2>/dev/null); do " +
-                    "    taskset -p f8 $p >/dev/null 2>&1; " +
+                    "  for p in $(pidof libikernel.so 2>/dev/null); do " +
+                    "    taskset -p ff $p >/dev/null 2>&1; " +
                     "  done; " +
                     "fi; " +
-                    // 4. Keep Adreno 850 responsive while iDroid is active (only touch nodes that exist).
+                    // 4. Gentle Adreno 850 KGSL tuning: keep HyperOS thermal throttling intact to prevent hard CPU caps.
                     "KGSL=/sys/class/kgsl/kgsl-3d0; " +
                     "if [ -d \"$KGSL\" ]; then " +
                     "  [ -w /sys/module/adreno_idler/parameters/adreno_idler_active ] && echo 0 > /sys/module/adreno_idler/parameters/adreno_idler_active 2>/dev/null; " +
                     "  [ -w \"$KGSL/bus_split\" ] && echo 0 > \"$KGSL/bus_split\" 2>/dev/null; " +
-                    "  [ -w \"$KGSL/throttling\" ] && echo 0 > \"$KGSL/throttling\" 2>/dev/null; " +
+                    "  [ -w \"$KGSL/throttling\" ] && echo 1 > \"$KGSL/throttling\" 2>/dev/null; " +
                     "fi; " +
                     // 5. Ensure package is exempted from App Standby / Doze battery restrictions.
                     "dumpsys deviceidle whitelist +" + pkg + " >/dev/null 2>&1; " +
