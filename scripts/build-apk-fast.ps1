@@ -54,6 +54,15 @@ $classFiles | Set-Content -Encoding ASCII $dexList
 & "$BT\d8.bat" --lib $JAR --min-api 26 --output "$O\dex" "@$dexList"
 if ($LASTEXITCODE -ne 0) { throw "d8 failed" }
 
+# Compile native evdev-touch (EVIOCGRAB direct touch takeover) if NDK is installed
+$evdevSo = "$O\libevdevtouch.so"
+$ndkClang = "$SdkRoot\ndk\29.0.14206865\toolchains\llvm\prebuilt\windows-x86_64\bin\aarch64-linux-android29-clang.cmd"
+if ((Test-Path "tools\evdev-touch.c") -and (Test-Path $ndkClang)) {
+    Write-Host "[3.5/6] clang -> libevdevtouch.so (EVIOCGRAB direct touch)..."
+    & $ndkClang -O2 -Wall -Wextra -fPIE -pie -o $evdevSo "tools\evdev-touch.c"
+    if ($LASTEXITCODE -ne 0) { throw "clang evdev-touch.c failed" }
+}
+
 Write-Host "[4/6] Merging classes.dex + prebuilt lib/ & assets/ from base APK..."
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -99,9 +108,27 @@ try {
                     $outS.Close(); $inS.Close()
                 }
             }
-        } finally {
+            # Add compiled libevdevtouch.so (uncompressed for direct exec from nativeLibraryDir)
+    if (Test-Path $evdevSo) {
+        $existing = $outZip.GetEntry("lib/arm64-v8a/libevdevtouch.so")
+        if ($existing) { $existing.Delete() }
+        $ne = $outZip.CreateEntry("lib/arm64-v8a/libevdevtouch.so", [System.IO.Compression.CompressionLevel]::NoCompression)
+        $inS = [System.IO.File]::OpenRead($evdevSo); $outS = $ne.Open()
+        $inS.CopyTo($outS)
+        $outS.Close(); $inS.Close()
+    }
+} finally {
             $gpuZip.Dispose()
         }
+    }
+    # Add compiled libevdevtouch.so (uncompressed for direct exec from nativeLibraryDir)
+    if (Test-Path $evdevSo) {
+        $existing = $outZip.GetEntry("lib/arm64-v8a/libevdevtouch.so")
+        if ($existing) { $existing.Delete() }
+        $ne = $outZip.CreateEntry("lib/arm64-v8a/libevdevtouch.so", [System.IO.Compression.CompressionLevel]::NoCompression)
+        $inS = [System.IO.File]::OpenRead($evdevSo); $outS = $ne.Open()
+        $inS.CopyTo($outS)
+        $outS.Close(); $inS.Close()
     }
 } finally {
     $outZip.Dispose()

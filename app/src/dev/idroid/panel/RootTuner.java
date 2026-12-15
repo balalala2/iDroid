@@ -31,85 +31,85 @@ final class RootTuner {
     }
 
     static boolean gestureLockEnabled(Context c) {
-        return c.getSharedPreferences("panel", Context.MODE_PRIVATE).getBoolean(PREF_GESTURE_LOCK, false);
+        return c.getSharedPreferences("panel", Context.MODE_PRIVATE).getBoolean(PREF_GESTURE_LOCK, true);
     }
 
     static void setGestureLockEnabled(Context c, boolean on) {
         c.getSharedPreferences("panel", Context.MODE_PRIVATE).edit().putBoolean(PREF_GESTURE_LOCK, on).apply();
-        if (!on) exitGestureLock(c);
+        if (!on) stopDirectTouch();
     }
 
     /**
-     * Lock Android system gestures (Home swipe, Recents, Edge Back, Status Bar pull-down) via
-     * Android Lock Task Mode (`am task lock <taskId>`) + hide HyperOS gesture line, and listen
-     * on `/dev/input/event0` (gpio-keys) for `Vol+ + Xiaomi AI (KEY_MACRO_RECORD_STO)` pressed
-     * together as a dedicated zero-flicker exit back to Android Home.
+     * Kernel-level Direct Touch Takeover (EVIOCGRAB on Xiaomi_Touch_Input_0):
+     * Launches native `libevdevtouch.so` as root, grabbing the hardware touchscreen so Android
+     * SystemUI / StatusBar / NavBar / EdgeBack receive 0 touch pixels while iDroid has focus.
+     * Raw multi-touch events go straight into `PanelLink.touch(...)`.
+     * Pressing `Vol+ + Xiaomi AI` together releases EVIOCGRAB immediately and exits to Android Home.
+     * Kernel failsafe: closing/killing the process releases EVIOCGRAB automatically in 0 us.
      */
-    static synchronized void enterGestureLock(android.app.Activity activity) {
-        if (activity == null || !enabled(activity) || !gestureLockEnabled(activity)) return;
-        final int taskId = activity.getTaskId();
-        if (taskId <= 0) return;
-        java.lang.Process existing = lockWatcher;
-        if (existing != null && existing.isAlive()) {
-            // Re-assert lock task in case user returned to iDroid after unlocking.
-            Thread t = new Thread(() -> runSu(
-                    "am task lock " + taskId + " 2>/dev/null; " +
-                    "settings put global hide_gesture_line 1 2>/dev/null; true", "reassertLock"),
-                    "idroid-lock-reassert");
-            t.setDaemon(true);
-            t.start();
+    static synchronized void startDirectTouch(android.app.Activity activity, PanelLink link) {
+        if (activity == null || link == null || !enabled(activity) || !gestureLockEnabled(activity)) return;
+        stopDirectTouch();
+        final java.io.File bin = new java.io.File(activity.getApplicationInfo().nativeLibraryDir, "libevdevtouch.so");
+        if (!bin.exists()) {
+            Log.w(TAG, "startDirectTouch: libevdevtouch.so missing");
             return;
         }
         Thread t = new Thread(() -> {
-            String script =
-                    "am task lock " + taskId + " 2>/dev/null; " +
-                    "settings put global hide_gesture_line 1 2>/dev/null; " +
-                    "v=0; a=0; " +
-                    "getevent -l /dev/input/event0 2>/dev/null | while read -r type code val; do " +
-                    "  case \"$code:$val\" in " +
-                    "    KEY_VOLUMEUP:DOWN) v=1 ;; " +
-                    "    KEY_VOLUMEUP:UP) v=0 ;; " +
-                    "    KEY_MACRO_RECORD_STO:DOWN) a=1 ;; " +
-                    "    KEY_MACRO_RECORD_STO:UP) a=0 ;; " +
-                    "  esac; " +
-                    "  if [ \"$v\" = \"1\" ] && [ \"$a\" = \"1\" ]; then " +
-                    "    am task lock stop 2>/dev/null; " +
-                    "    settings put global hide_gesture_line 0 2>/dev/null; " +
-                    "    input keyevent KEYCODE_HOME 2>/dev/null; " +
-                    "    break; " +
-                    "  fi; " +
-                    "done";
+            java.lang.Process p = null;
             try {
-                java.lang.Process p = new ProcessBuilder("su", "-c", script)
-                        .redirectErrorStream(true)
+                p = new ProcessBuilder("su", "-c", bin.getPath())
+                        .redirectErrorStream(false)
                         .start();
-                lockWatcher = p;
-                Log.i(TAG, "enterGestureLock: locked task " + taskId + " (Vol+ + Xiaomi AI to exit)");
-                p.waitFor();
-            } catch (IOException e) {
-                Log.i(TAG, "enterGestureLock: su unavailable");
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
+                synchronized (RootTuner.class) {
+                    lockWatcher = p;
+                }
+                java.io.BufferedReader br = new java.io.BufferedReader(
+                        new java.io.InputStreamReader(p.getInputStream(), java.nio.charset.StandardCharsets.UTF_8));
+                String line;
+                while ((line = br.readLine()) != null) {
+                    if (line.startsWith("T ")) {
+                        // Format: T <slot> <phase> <nx> <ny>
+                        int s1 = line.indexOf(' ', 2);
+                        int s2 = s1 > 0 ? line.indexOf(' ', s1 + 1) : -1;
+                        int s3 = s2 > 0 ? line.indexOf(' ', s2 + 1) : -1;
+                        if (s3 > 0) {
+                            int slot = Integer.parseInt(line.substring(2, s1));
+                            int phase = Integer.parseInt(line.substring(s1 + 1, s2));
+                            float nx = Float.parseFloat(line.substring(s2 + 1, s3));
+                            float ny = Float.parseFloat(line.substring(s3 + 1));
+                            link.touch(System.nanoTime(), slot, phase, nx, ny, false);
+                        }
+                    } else if (line.equals("EXIT")) {
+                        Log.i(TAG, "DirectTouch: Vol+ + Xiaomi AI pressed, returning to Android Home");
+                        activity.runOnUiThread(() -> activity.moveTaskToBack(true));
+                        break;
+                    } else if (line.startsWith("READY ")) {
+                        Log.i(TAG, "DirectTouch active: " + line);
+                    }
+                }
+            } catch (IOException | NumberFormatException e) {
+                Log.i(TAG, "DirectTouch ended: " + e.getMessage());
             } finally {
-                lockWatcher = null;
+                synchronized (RootTuner.class) {
+                    if (lockWatcher == p) lockWatcher = null;
+                }
+                if (p != null) p.destroyForcibly();
             }
-        }, "idroid-gesture-lock");
+        }, "idroid-evdev-touch");
         t.setDaemon(true);
         t.start();
     }
 
-    /** Release Lock Task Mode, restore HyperOS gesture line, and stop the hardware key watcher. */
-    static synchronized void exitGestureLock(Context c) {
+    /** Immediately stop libevdevtouch.so so the Linux kernel releases EVIOCGRAB back to Android. */
+    static synchronized void stopDirectTouch() {
         java.lang.Process existing = lockWatcher;
         lockWatcher = null;
         if (existing != null) existing.destroyForcibly();
-        Thread t = new Thread(() -> runSu(
-                "am task lock stop 2>/dev/null; " +
-                "settings put global hide_gesture_line 0 2>/dev/null; true", "exitGestureLock"),
-                "idroid-gesture-unlock");
-        t.setDaemon(true);
-        t.start();
     }
+
+    static void enterGestureLock(android.app.Activity activity) { /* replaced by startDirectTouch */ }
+    static void exitGestureLock(Context c) { stopDirectTouch(); }
 
     /** Apply SM8975 / Adreno 850 & Android 17 LMKD/phantom-process tuning asynchronously on boot. */
     static void applyOnBoot(Context c) {

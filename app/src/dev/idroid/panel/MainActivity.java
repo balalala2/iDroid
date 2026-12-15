@@ -646,11 +646,12 @@ public final class MainActivity extends Activity {
         updatePip();
         WindowBrightness.apply(this);
         applyImmersiveMode();
-        if (!mac && !isInPictureInPictureMode()) RootTuner.enterGestureLock(this);
+        if (!mac && !isInPictureInPictureMode()) RootTuner.startDirectTouch(this, link);
     }
 
     @Override
     protected void onPause() {
+        RootTuner.stopDirectTouch();
         resumed = false;
         returnKey.cancel();
         View decor = getWindow().peekDecorView();
@@ -899,7 +900,7 @@ public final class MainActivity extends Activity {
         if (visible != null && visible.get() == this) visible = null;
         if (Kernel.onEnd == end) Kernel.onEnd = null;
         if (mac && isFinishing()) MacExternalDisplay.setLaunchDisplayId(android.view.Display.DEFAULT_DISPLAY);
-        if (isFinishing()) RootTuner.exitGestureLock(this);
+        if (isFinishing()) RootTuner.stopDirectTouch();
         super.onDestroy();
     }
 }
