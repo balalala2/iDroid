@@ -68,7 +68,7 @@ final class GuestFiles {
         if (!on && !new File(root, "private/var/idroid/island.json").exists()) return;
         File fwprep = new File(c.getApplicationInfo().nativeLibraryDir, "libfwprep.so");
         if (!fwprep.exists()) return;
-        int subtype = PhoneDisplay.ISLAND_PRO_1TO1.equals(mode)
+        int subtype = (PhoneDisplay.ISLAND_PRO_1TO1.equals(mode) || PhoneDisplay.ISLAND_PRO_2X.equals(mode))
                 ? PhoneDisplay.SUBTYPE_PRO_1TO1 : PhoneDisplay.SUBTYPE_14PRO;
         try {
             Process p = new ProcessBuilder(fwprep.getPath(), "island",

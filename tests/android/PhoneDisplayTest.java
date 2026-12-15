@@ -55,6 +55,15 @@ public final class PhoneDisplayTest {
             throw new AssertionError("islandPro args");
         if (islandPro.effective(java.util.Collections.emptyList()) != islandPro)
             throw new AssertionError("islandPro effective");
+        // Dynamic Island Pro 1:1 Smooth 2x (Xiaomi 18 Pro Max 804x1748, subtype 2622)
+        PhoneDisplay islandPro2x = PhoneDisplay.islandPro2x();
+        if (!islandPro2x.island || islandPro2x.standard() || !islandPro2x.mode().equals("804x1748")
+                || islandPro2x.scale != 2 || islandPro2x.islandSubType != PhoneDisplay.SUBTYPE_PRO_1TO1)
+            throw new AssertionError("islandPro2x " + islandPro2x.spec());
+        if (!java.util.Arrays.equals(islandPro2x.kernelArgs(), new String[]{"--panel", "804x1748@307"}))
+            throw new AssertionError("islandPro2x args");
+        if (islandPro2x.effective(java.util.Collections.emptyList()) != islandPro2x)
+            throw new AssertionError("islandPro2x effective");
         for (int w : PhoneDisplay.WIDTHS) {
             for (int side : new int[]{2600, 2670, 2800, 2801}) {
                 PhoneDisplay other = new PhoneDisplay(w, 3, false, 1200, side);

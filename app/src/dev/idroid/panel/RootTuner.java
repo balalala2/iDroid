@@ -55,16 +55,21 @@ final class RootTuner {
                     "fi; " +
                     // 4. Switch Xiaomi HyperOS thermal_message to Game/Performance profile (sconfig=10)
                     //    which unlocks Adreno 850 max_gpuclk from 578 MHz to 1025+ MHz while keeping HW safety,
-                    //    and raise KGSL floor (500 MHz) / default (693 MHz) so GPU never stalls at 222 MHz.
+                    //    and raise KGSL default_pwrlevel to 9 (801 MHz) for sub-8ms 120Hz frame times.
                     "[ -w /sys/class/thermal/thermal_message/sconfig ] && echo 10 > /sys/class/thermal/thermal_message/sconfig 2>/dev/null; " +
                     "KGSL=/sys/class/kgsl/kgsl-3d0; " +
                     "if [ -d \"$KGSL\" ]; then " +
                     "  [ -w /sys/module/adreno_idler/parameters/adreno_idler_active ] && echo 0 > /sys/module/adreno_idler/parameters/adreno_idler_active 2>/dev/null; " +
                     "  [ -w \"$KGSL/min_pwrlevel\" ] && echo 15 > \"$KGSL/min_pwrlevel\" 2>/dev/null; " +
-                    "  [ -w \"$KGSL/default_pwrlevel\" ] && echo 11 > \"$KGSL/default_pwrlevel\" 2>/dev/null; " +
+                    "  [ -w \"$KGSL/default_pwrlevel\" ] && echo 9 > \"$KGSL/default_pwrlevel\" 2>/dev/null; " +
                     "  [ -w \"$KGSL/bus_split\" ] && echo 0 > \"$KGSL/bus_split\" 2>/dev/null; " +
                     "fi; " +
-                    // 5. Ensure package is exempted from App Standby / Doze battery restrictions.
+                    // 5. Lower vm.swappiness to 20 (saving original) so hot iOS SpringBoard/dyld pages stay in physical RAM.
+                    "if [ -w /proc/sys/vm/swappiness ]; then " +
+                    "  [ ! -f /data/local/tmp/.idroid_swappiness ] && cat /proc/sys/vm/swappiness > /data/local/tmp/.idroid_swappiness 2>/dev/null; " +
+                    "  echo 20 > /proc/sys/vm/swappiness 2>/dev/null; " +
+                    "fi; " +
+                    // 6. Ensure package is exempted from App Standby / Doze battery restrictions.
                     "dumpsys deviceidle whitelist +" + pkg + " >/dev/null 2>&1; " +
                     "true";
             runSu(script, "applyOnBoot");
@@ -85,6 +90,10 @@ final class RootTuner {
                     "  [ -w \"$KGSL/min_pwrlevel\" ] && echo 25 > \"$KGSL/min_pwrlevel\" 2>/dev/null; " +
                     "  [ -w \"$KGSL/default_pwrlevel\" ] && echo 22 > \"$KGSL/default_pwrlevel\" 2>/dev/null; " +
                     "  [ -w \"$KGSL/bus_split\" ] && echo 1 > \"$KGSL/bus_split\" 2>/dev/null; " +
+                    "fi; " +
+                    "if [ -f /data/local/tmp/.idroid_swappiness ] && [ -w /proc/sys/vm/swappiness ]; then " +
+                    "  cat /data/local/tmp/.idroid_swappiness > /proc/sys/vm/swappiness 2>/dev/null; " +
+                    "  rm -f /data/local/tmp/.idroid_swappiness; " +
                     "fi; true";
             runSu(script, "restoreOnStop");
         }, "idroid-root-restore");

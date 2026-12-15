@@ -293,15 +293,18 @@ public final class SettingsActivity extends Activity {
             LinearLayout screen = group(getString(R.string.phone_display));
             String islandMode = PhoneDisplay.resolveIslandMode(prefs.getString(PhoneDisplay.ISLAND_MODE, null),
                     prefs.getBoolean(PhoneDisplay.ISLAND, false));
-            int islandIdx = PhoneDisplay.ISLAND_PRO_1TO1.equals(islandMode) ? 1
-                    : PhoneDisplay.ISLAND_14PRO.equals(islandMode) ? 2 : 0;
+            int islandIdx = PhoneDisplay.ISLAND_PRO_2X.equals(islandMode) ? 1
+                    : PhoneDisplay.ISLAND_PRO_1TO1.equals(islandMode) ? 2
+                    : PhoneDisplay.ISLAND_14PRO.equals(islandMode) ? 3 : 0;
             String[] islandLabels = {
                     getString(R.string.phone_island_off),
+                    getString(R.string.phone_island_pro_2x),
                     getString(R.string.phone_island_pro),
                     getString(R.string.phone_island_on)
             };
             String[] islandValues = {
                     PhoneDisplay.ISLAND_OFF,
+                    PhoneDisplay.ISLAND_PRO_2X,
                     PhoneDisplay.ISLAND_PRO_1TO1,
                     PhoneDisplay.ISLAND_14PRO
             };
