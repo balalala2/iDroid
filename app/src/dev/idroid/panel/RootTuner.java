@@ -53,12 +53,16 @@ final class RootTuner {
                     "    taskset -p ff $p >/dev/null 2>&1; " +
                     "  done; " +
                     "fi; " +
-                    // 4. Gentle Adreno 850 KGSL tuning: keep HyperOS thermal throttling intact to prevent hard CPU caps.
+                    // 4. Switch Xiaomi HyperOS thermal_message to Game/Performance profile (sconfig=10)
+                    //    which unlocks Adreno 850 max_gpuclk from 578 MHz to 1025+ MHz while keeping HW safety,
+                    //    and raise KGSL floor (500 MHz) / default (693 MHz) so GPU never stalls at 222 MHz.
+                    "[ -w /sys/class/thermal/thermal_message/sconfig ] && echo 10 > /sys/class/thermal/thermal_message/sconfig 2>/dev/null; " +
                     "KGSL=/sys/class/kgsl/kgsl-3d0; " +
                     "if [ -d \"$KGSL\" ]; then " +
                     "  [ -w /sys/module/adreno_idler/parameters/adreno_idler_active ] && echo 0 > /sys/module/adreno_idler/parameters/adreno_idler_active 2>/dev/null; " +
+                    "  [ -w \"$KGSL/min_pwrlevel\" ] && echo 15 > \"$KGSL/min_pwrlevel\" 2>/dev/null; " +
+                    "  [ -w \"$KGSL/default_pwrlevel\" ] && echo 11 > \"$KGSL/default_pwrlevel\" 2>/dev/null; " +
                     "  [ -w \"$KGSL/bus_split\" ] && echo 0 > \"$KGSL/bus_split\" 2>/dev/null; " +
-                    "  [ -w \"$KGSL/throttling\" ] && echo 1 > \"$KGSL/throttling\" 2>/dev/null; " +
                     "fi; " +
                     // 5. Ensure package is exempted from App Standby / Doze battery restrictions.
                     "dumpsys deviceidle whitelist +" + pkg + " >/dev/null 2>&1; " +
@@ -69,16 +73,18 @@ final class RootTuner {
         t.start();
     }
 
-    /** Restore conservative Adreno KGSL knobs when iDroid stops. */
+    /** Restore stock HyperOS thermal profile and Adreno KGSL knobs when iDroid stops. */
     static void restoreOnStop(Context c) {
         if (!enabled(c)) return;
         Thread t = new Thread(() -> {
             String script =
+                    "[ -w /sys/class/thermal/thermal_message/sconfig ] && echo 0 > /sys/class/thermal/thermal_message/sconfig 2>/dev/null; " +
                     "KGSL=/sys/class/kgsl/kgsl-3d0; " +
                     "if [ -d \"$KGSL\" ]; then " +
                     "  [ -w /sys/module/adreno_idler/parameters/adreno_idler_active ] && echo 1 > /sys/module/adreno_idler/parameters/adreno_idler_active 2>/dev/null; " +
+                    "  [ -w \"$KGSL/min_pwrlevel\" ] && echo 25 > \"$KGSL/min_pwrlevel\" 2>/dev/null; " +
+                    "  [ -w \"$KGSL/default_pwrlevel\" ] && echo 22 > \"$KGSL/default_pwrlevel\" 2>/dev/null; " +
                     "  [ -w \"$KGSL/bus_split\" ] && echo 1 > \"$KGSL/bus_split\" 2>/dev/null; " +
-                    "  [ -w \"$KGSL/throttling\" ] && echo 1 > \"$KGSL/throttling\" 2>/dev/null; " +
                     "fi; true";
             runSu(script, "restoreOnStop");
         }, "idroid-root-restore");
