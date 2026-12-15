@@ -17,6 +17,8 @@ import java.util.concurrent.TimeUnit;
 final class RootTuner {
     private static final String TAG = "iDroid-RootTuner";
     static final String PREF_ENABLED = "root_tuning_enabled";
+    static final String PREF_GESTURE_LOCK = "root_gesture_lock";
+    private static volatile java.lang.Process lockWatcher;
 
     private RootTuner() { }
 
@@ -26,6 +28,87 @@ final class RootTuner {
 
     static void setEnabled(Context c, boolean on) {
         c.getSharedPreferences("panel", Context.MODE_PRIVATE).edit().putBoolean(PREF_ENABLED, on).apply();
+    }
+
+    static boolean gestureLockEnabled(Context c) {
+        return c.getSharedPreferences("panel", Context.MODE_PRIVATE).getBoolean(PREF_GESTURE_LOCK, true);
+    }
+
+    static void setGestureLockEnabled(Context c, boolean on) {
+        c.getSharedPreferences("panel", Context.MODE_PRIVATE).edit().putBoolean(PREF_GESTURE_LOCK, on).apply();
+        if (!on) exitGestureLock(c);
+    }
+
+    /**
+     * Lock Android system gestures (Home swipe, Recents, Edge Back, Status Bar pull-down) via
+     * Android Lock Task Mode (`am task lock <taskId>`) + hide HyperOS gesture line, and listen
+     * on `/dev/input/event0` (gpio-keys) for `Vol+ + Xiaomi AI (KEY_MACRO_RECORD_STO)` pressed
+     * together as a dedicated zero-flicker exit back to Android Home.
+     */
+    static synchronized void enterGestureLock(android.app.Activity activity) {
+        if (activity == null || !enabled(activity) || !gestureLockEnabled(activity)) return;
+        final int taskId = activity.getTaskId();
+        if (taskId <= 0) return;
+        java.lang.Process existing = lockWatcher;
+        if (existing != null && existing.isAlive()) {
+            // Re-assert lock task in case user returned to iDroid after unlocking.
+            Thread t = new Thread(() -> runSu(
+                    "am task lock " + taskId + " 2>/dev/null; " +
+                    "settings put global hide_gesture_line 1 2>/dev/null; true", "reassertLock"),
+                    "idroid-lock-reassert");
+            t.setDaemon(true);
+            t.start();
+            return;
+        }
+        Thread t = new Thread(() -> {
+            String script =
+                    "am task lock " + taskId + " 2>/dev/null; " +
+                    "settings put global hide_gesture_line 1 2>/dev/null; " +
+                    "v=0; a=0; " +
+                    "getevent -l /dev/input/event0 2>/dev/null | while read -r type code val; do " +
+                    "  case \"$code:$val\" in " +
+                    "    KEY_VOLUMEUP:DOWN) v=1 ;; " +
+                    "    KEY_VOLUMEUP:UP) v=0 ;; " +
+                    "    KEY_MACRO_RECORD_STO:DOWN) a=1 ;; " +
+                    "    KEY_MACRO_RECORD_STO:UP) a=0 ;; " +
+                    "  esac; " +
+                    "  if [ \"$v\" = \"1\" ] && [ \"$a\" = \"1\" ]; then " +
+                    "    am task lock stop 2>/dev/null; " +
+                    "    settings put global hide_gesture_line 0 2>/dev/null; " +
+                    "    input keyevent KEYCODE_HOME 2>/dev/null; " +
+                    "    break; " +
+                    "  fi; " +
+                    "done";
+            try {
+                java.lang.Process p = new ProcessBuilder("su", "-c", script)
+                        .redirectErrorStream(true)
+                        .start();
+                lockWatcher = p;
+                Log.i(TAG, "enterGestureLock: locked task " + taskId + " (Vol+ + Xiaomi AI to exit)");
+                p.waitFor();
+            } catch (IOException e) {
+                Log.i(TAG, "enterGestureLock: su unavailable");
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } finally {
+                lockWatcher = null;
+            }
+        }, "idroid-gesture-lock");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** Release Lock Task Mode, restore HyperOS gesture line, and stop the hardware key watcher. */
+    static synchronized void exitGestureLock(Context c) {
+        java.lang.Process existing = lockWatcher;
+        lockWatcher = null;
+        if (existing != null) existing.destroyForcibly();
+        Thread t = new Thread(() -> runSu(
+                "am task lock stop 2>/dev/null; " +
+                "settings put global hide_gesture_line 0 2>/dev/null; true", "exitGestureLock"),
+                "idroid-gesture-unlock");
+        t.setDaemon(true);
+        t.start();
     }
 
     /** Apply SM8975 / Adreno 850 & Android 17 LMKD/phantom-process tuning asynchronously on boot. */
@@ -78,8 +161,9 @@ final class RootTuner {
         t.start();
     }
 
-    /** Restore stock HyperOS thermal profile and Adreno KGSL knobs when iDroid stops. */
+    /** Restore stock HyperOS thermal profile, gesture lock, and Adreno KGSL knobs when iDroid stops. */
     static void restoreOnStop(Context c) {
+        exitGestureLock(c);
         if (!enabled(c)) return;
         Thread t = new Thread(() -> {
             String script =

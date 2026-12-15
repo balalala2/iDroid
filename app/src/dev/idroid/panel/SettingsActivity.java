@@ -331,6 +331,13 @@ public final class SettingsActivity extends Activity {
                         RootTuner.setEnabled(this, checked);
                         button.post(this::render);
                     });
+            boolean gestureLock = RootTuner.gestureLockEnabled(this);
+            ui.switchRow(screen, getString(R.string.root_gesture_lock_title),
+                    getString(gestureLock ? R.string.root_gesture_lock_on : R.string.root_gesture_lock_off), gestureLock,
+                    (button, checked) -> {
+                        RootTuner.setGestureLockEnabled(this, checked);
+                        button.post(this::render);
+                    });
             // The default is worth knowing only while these still are; a choice just made says what it takes.
             ui.footer(screen, hint != null ? hint : getString(R.string.display_next_boot));
         }
