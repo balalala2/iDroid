@@ -31,7 +31,7 @@ final class RootTuner {
     }
 
     static boolean gestureLockEnabled(Context c) {
-        return c.getSharedPreferences("panel", Context.MODE_PRIVATE).getBoolean(PREF_GESTURE_LOCK, true);
+        return c.getSharedPreferences("panel", Context.MODE_PRIVATE).getBoolean(PREF_GESTURE_LOCK, false);
     }
 
     static void setGestureLockEnabled(Context c, boolean on) {
