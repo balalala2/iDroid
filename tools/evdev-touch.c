@@ -18,7 +18,14 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <time.h>
 #include <unistd.h>
+
+static int64_t mono_ns(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
+}
 
 #define MAX_SLOTS 10
 #define KEY_XIAOMI_AI 0x02b1  // KEY_MACRO_RECORD_STOP on Xiaomi 18 Pro Max gpio-keys
@@ -104,6 +111,7 @@ struct slot_state {
     int dirty;
     int x;
     int y;
+    int64_t last_move_ns;
 };
 
 int main(void) {
@@ -201,27 +209,34 @@ int main(void) {
                         slots[cur_slot].dirty = 1;
                     }
                 } else if (e->type == EV_SYN && e->code == SYN_REPORT) {
+                    int64_t now = mono_ns();
+                    int emitted = 0;
                     for (int s = 0; s < MAX_SLOTS; s++) {
                         if (!slots[s].dirty) continue;
-                        slots[s].dirty = 0;
-                        double nx = (slots[s].x - ax.minimum) / span_x;
-                        double ny = (slots[s].y - ay.minimum) / span_y;
-                        if (nx < 0.0) nx = 0.0; else if (nx > 1.0) nx = 1.0;
-                        if (ny < 0.0) ny = 0.0; else if (ny > 1.0) ny = 1.0;
                         int phase = -1;
                         if (slots[s].active && !slots[s].was_active) {
-                            phase = 0;  // DOWN
+                            phase = 0;  // DOWN (always immediate)
                         } else if (slots[s].active && slots[s].was_active) {
+                            // Coalesce MOVE to 120Hz (~8ms) so 240-480Hz Xiaomi touch sampling
+                            // does not flood ikernel/backboardd HID queue.
+                            if (now - slots[s].last_move_ns < 8000000LL) continue;
                             phase = 1;  // MOVE
+                            slots[s].last_move_ns = now;
                         } else if (!slots[s].active && slots[s].was_active) {
-                            phase = 2;  // UP
+                            phase = 2;  // UP (always immediate)
                         }
+                        slots[s].dirty = 0;
                         slots[s].was_active = slots[s].active;
                         if (phase >= 0) {
+                            double nx = (slots[s].x - ax.minimum) / span_x;
+                            double ny = (slots[s].y - ay.minimum) / span_y;
+                            if (nx < 0.0) nx = 0.0; else if (nx > 1.0) nx = 1.0;
+                            if (ny < 0.0) ny = 0.0; else if (ny > 1.0) ny = 1.0;
                             printf("T %d %d %.5f %.5f\n", s, phase, nx, ny);
+                            emitted = 1;
                         }
                     }
-                    fflush(stdout);
+                    if (emitted) fflush(stdout);
                 }
             }
         }
