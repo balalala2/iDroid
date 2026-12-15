@@ -53,6 +53,38 @@ final class GuestFiles {
         timeZone(root, device);
         registry(c, root);
         if (enableCamera) camera(c, root);
+        if (device == Device.PHONE) island(c, root);
+    }
+
+    /**
+     * Settings' Dynamic Island: `fwprep island` sets MobileGestalt's answers and SpringBoard's
+     * default for it (tools/fwprep/island.go), or puts back what it changed.
+     */
+    private static void island(Context c, File root) {
+        android.content.SharedPreferences prefs = c.getSharedPreferences(PhoneDisplay.PREFS, Context.MODE_PRIVATE);
+        String mode = PhoneDisplay.resolveIslandMode(prefs.getString(PhoneDisplay.ISLAND_MODE, null),
+                prefs.getBoolean(PhoneDisplay.ISLAND, false));
+        boolean on = !PhoneDisplay.ISLAND_OFF.equals(mode);
+        if (!on && !new File(root, "private/var/idroid/island.json").exists()) return;
+        File fwprep = new File(c.getApplicationInfo().nativeLibraryDir, "libfwprep.so");
+        if (!fwprep.exists()) return;
+        int subtype = PhoneDisplay.ISLAND_PRO_1TO1.equals(mode)
+                ? PhoneDisplay.SUBTYPE_PRO_1TO1 : PhoneDisplay.SUBTYPE_14PRO;
+        try {
+            Process p = new ProcessBuilder(fwprep.getPath(), "island",
+                    "-root", root.getPath(),
+                    "-on", on ? "yes" : "no",
+                    "-subtype", String.valueOf(subtype))
+                    .redirectErrorStream(true)
+                    .redirectOutput(new File(root.getParentFile(), "fwprep-island.log"))
+                    .start();
+            if (!p.waitFor(30, java.util.concurrent.TimeUnit.SECONDS)) p.destroy();
+            else if (p.exitValue() != 0) Log.w(TAG, "fwprep island failed (files/fwprep-island.log)");
+        } catch (IOException e) {
+            Log.w(TAG, "cannot set the Dynamic Island", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private static void camera(Context c, File root) {

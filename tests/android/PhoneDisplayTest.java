@@ -36,6 +36,25 @@ public final class PhoneDisplayTest {
             stock.effective(java.util.Arrays.asList("--phone-display", "123x456@2"));
             throw new AssertionError();
         } catch (IllegalArgumentException expected) { }
+        // Dynamic Island (iPhone 14 Pro 1179x2556, subtype 2556)
+        PhoneDisplay island = PhoneDisplay.island();
+        if (!island.island || island.standard() || !island.mode().equals("1179x2556")
+                || island.scale != 3 || island.islandSubType != PhoneDisplay.SUBTYPE_14PRO)
+            throw new AssertionError("island " + island.spec());
+        if (!java.util.Arrays.equals(island.kernelArgs(), new String[]{"--panel", "1179x2556@460"}))
+            throw new AssertionError("island args");
+        if (island.effective(java.util.Collections.emptyList()) != island) throw new AssertionError("island effective");
+        if (island.effective(java.util.Arrays.asList("--panel", "1170x2532@460")) != null)
+            throw new AssertionError("island explicit panel");
+        // Dynamic Island Pro 1:1 (Xiaomi 18 Pro Max 1206x2622, subtype 2622)
+        PhoneDisplay islandPro = PhoneDisplay.islandPro();
+        if (!islandPro.island || islandPro.standard() || !islandPro.mode().equals("1206x2622")
+                || islandPro.scale != 3 || islandPro.islandSubType != PhoneDisplay.SUBTYPE_PRO_1TO1)
+            throw new AssertionError("islandPro " + islandPro.spec());
+        if (!java.util.Arrays.equals(islandPro.kernelArgs(), new String[]{"--panel", "1206x2622@460"}))
+            throw new AssertionError("islandPro args");
+        if (islandPro.effective(java.util.Collections.emptyList()) != islandPro)
+            throw new AssertionError("islandPro effective");
         for (int w : PhoneDisplay.WIDTHS) {
             for (int side : new int[]{2600, 2670, 2800, 2801}) {
                 PhoneDisplay other = new PhoneDisplay(w, 3, false, 1200, side);

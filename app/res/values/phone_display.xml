@@ -8,4 +8,11 @@
     <string name="phone_points">%1$d pt wide · fewer points enlarge the interface</string>
     <string name="phone_next_boot">Saved. Force stop iDroid in Android app settings and reopen it to apply. Default is 390 pt at 3×.</string>
     <string name="phone_quality_auto">Auto · 2× with Android Battery Saver at boot, otherwise 3×</string>
+    <string name="phone_island">Dynamic Island (experimental)</string>
+    <string name="phone_island_off">Off · iPhone 14 display</string>
+    <string name="phone_island_on">On · iPhone 14 Pro (1179×2556, 393 pt @ 3×)</string>
+    <string name="phone_island_pro">On · Pro 1:1 (1206×2622, 402 pt @ 3× · Xiaomi 18 Pro Max)</string>
+    <string name="root_tuning_title">Root Performance Tuning (SM8975 / Adreno 850)</string>
+    <string name="root_tuning_on">On · LMKD shield, phantom-process unlock, Oryon CPU affinity &amp; Adreno 850 boost</string>
+    <string name="root_tuning_off">Off · run inside standard Android sandbox</string>
 </resources>

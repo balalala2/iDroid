@@ -4,10 +4,23 @@ package dev.idroid.panel;
 /** The phone's logical size and the pixels drawn per point, fixed for one boot. */
 final class PhoneDisplay {
     static final String PREFS = "phone-display", WIDTH = "points", SCALE = "scale";
+    /** Settings' Dynamic Island (experimental): boolean for legacy toggle, or mode string ("off", "pro_1to1", "14pro"). */
+    static final String ISLAND = "island";
+    static final String ISLAND_MODE = "island-mode";
+    static final String ISLAND_OFF = "off";
+    /** iPhone 16/17/18 Pro panel: 402 x 874 points at 3x (1206x2622) — 1:1 pixel match for Xiaomi 18 Pro Max (1208x2624). */
+    static final String ISLAND_PRO_1TO1 = "pro_1to1";
+    /** iPhone 14 Pro panel: 393 x 852 points at 3x (1179x2556), upstream PR #1412 default. */
+    static final String ISLAND_14PRO = "14pro";
+    static final String ISLAND_PANEL = "1179x2556@460";
+    static final String ISLAND_PRO_PANEL = "1206x2622@460";
+    static final int SUBTYPE_14PRO = 2556;
+    static final int SUBTYPE_PRO_1TO1 = 2622;
     static final int AUTO = -1;
     static final int[] WIDTHS = {320, 346, 390, 460, 520};
     private final int shortSide, longSide;
-    final int points, quality, scale, width, height;
+    final int points, quality, scale, width, height, islandSubType;
+    final boolean island;
 
     PhoneDisplay(int requested, int quality) {
         this(requested, quality, false);
@@ -32,12 +45,52 @@ final class PhoneDisplay {
         float ratio = shortSide > 0 ? (float) longSide / shortSide : 0;
         if (ratio < 844f / 390 || ratio > 21f / 9) ratio = 844f / 390;
         height = 2 * Math.round(points * ratio / 2) * scale;
+        island = false;
+        islandSubType = 0;
+    }
+
+    private PhoneDisplay(boolean pro1to1) {
+        shortSide = 0;
+        longSide = 0;
+        points = pro1to1 ? 402 : 393;
+        quality = scale = 3;
+        width = pro1to1 ? 1206 : 1179;
+        height = pro1to1 ? 2622 : 2556;
+        island = true;
+        islandSubType = pro1to1 ? SUBTYPE_PRO_1TO1 : SUBTYPE_14PRO;
+    }
+
+    /** Dynamic Island display: iPhone 14 Pro (1179x2556, subtype 2556). */
+    static PhoneDisplay island() { return new PhoneDisplay(false); }
+
+    /** Dynamic Island Pro 1:1 display: 1206x2622 (subtype 2622), matching Xiaomi 18 Pro Max (1208x2624). */
+    static PhoneDisplay islandPro() { return new PhoneDisplay(true); }
+
+    /** Pure-Java resolver so host unit tests (PhoneDisplayTest) compile without android.jar. */
+    static String resolveIslandMode(String mode, boolean legacyOn) {
+        if (ISLAND_PRO_1TO1.equals(mode) || ISLAND_14PRO.equals(mode) || ISLAND_OFF.equals(mode)) return mode;
+        return legacyOn ? ISLAND_PRO_1TO1 : ISLAND_OFF;
+    }
+
+    static PhoneDisplay fromIslandMode(String mode) {
+        if (ISLAND_PRO_1TO1.equals(mode)) return islandPro();
+        if (ISLAND_14PRO.equals(mode)) return island();
+        return null;
     }
 
     String spec() { return mode() + "@" + scale; }
 
+    /** ikernel's options for this display: island panels use --panel directly. */
+    String[] kernelArgs() {
+        if (island) {
+            return new String[]{"--panel", islandSubType == SUBTYPE_PRO_1TO1 ? ISLAND_PRO_PANEL : ISLAND_PANEL};
+        }
+        return new String[]{"--phone-display", spec()};
+    }
+
     PhoneDisplay effective(java.util.List<String> args) {
         int i = args.lastIndexOf("--phone-display");
+        if (island) return i < 0 && !args.contains("--panel") ? this : new PhoneDisplay(390, 3).effective(args);
         if (i < 0 && args.contains("--panel")) return null;
         if (i < 0) return standard() ? null : this;
         if (i + 1 < args.size()) {
@@ -60,6 +113,6 @@ final class PhoneDisplay {
         return cache.delete() || !cache.exists();
     }
 
-    boolean standard() { return width == 1170 && height == 2532; }
+    boolean standard() { return !island && width == 1170 && height == 2532; }
     String mode() { return width + "x" + height; }
 }

@@ -291,10 +291,43 @@ public final class SettingsActivity extends Activity {
             PhoneDisplay display = Device.phoneDisplay(this, prefs.getInt(PhoneDisplay.WIDTH, 390),
                     prefs.getInt(PhoneDisplay.SCALE, 3));
             LinearLayout screen = group(getString(R.string.phone_display));
-            row(screen, getString(R.string.phone_zoom), getString(R.string.phone_points, display.points),
-                    v -> chooseDisplay(prefs, display, true));
-            row(screen, getString(R.string.phone_quality), qualityLabel(display),
-                    v -> chooseDisplay(prefs, display, false));
+            String islandMode = PhoneDisplay.resolveIslandMode(prefs.getString(PhoneDisplay.ISLAND_MODE, null),
+                    prefs.getBoolean(PhoneDisplay.ISLAND, false));
+            int islandIdx = PhoneDisplay.ISLAND_PRO_1TO1.equals(islandMode) ? 1
+                    : PhoneDisplay.ISLAND_14PRO.equals(islandMode) ? 2 : 0;
+            String[] islandLabels = {
+                    getString(R.string.phone_island_off),
+                    getString(R.string.phone_island_pro),
+                    getString(R.string.phone_island_on)
+            };
+            String[] islandValues = {
+                    PhoneDisplay.ISLAND_OFF,
+                    PhoneDisplay.ISLAND_PRO_1TO1,
+                    PhoneDisplay.ISLAND_14PRO
+            };
+            row(screen, getString(R.string.phone_island), islandLabels[islandIdx],
+                    v -> ui.choose(getString(R.string.phone_island), islandLabels, islandIdx, which -> {
+                        if (which == islandIdx) return;
+                        prefs.edit()
+                                .putString(PhoneDisplay.ISLAND_MODE, islandValues[which])
+                                .putBoolean(PhoneDisplay.ISLAND, which != 0)
+                                .apply();
+                        hint = getString(R.string.phone_next_boot);
+                        render();
+                    }));
+            if (islandIdx == 0) {
+                row(screen, getString(R.string.phone_zoom), getString(R.string.phone_points, display.points),
+                        v -> chooseDisplay(prefs, display, true));
+                row(screen, getString(R.string.phone_quality), qualityLabel(display),
+                        v -> chooseDisplay(prefs, display, false));
+            }
+            boolean rootTune = RootTuner.enabled(this);
+            ui.switchRow(screen, getString(R.string.root_tuning_title),
+                    getString(rootTune ? R.string.root_tuning_on : R.string.root_tuning_off), rootTune,
+                    (button, checked) -> {
+                        RootTuner.setEnabled(this, checked);
+                        button.post(this::render);
+                    });
             // The default is worth knowing only while these still are; a choice just made says what it takes.
             ui.footer(screen, hint != null ? hint : getString(R.string.display_next_boot));
         }

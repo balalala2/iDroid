@@ -95,7 +95,12 @@ final class Kernel {
             android.content.SharedPreferences prefs = c.getSharedPreferences(PhoneDisplay.PREFS, Context.MODE_PRIVATE);
             int quality = prefs.getInt(PhoneDisplay.SCALE, 3);
             try {
-                display = Device.phoneDisplay(c, prefs.getInt(PhoneDisplay.WIDTH, 390), quality).effective(extra);
+                String islandMode = PhoneDisplay.resolveIslandMode(prefs.getString(PhoneDisplay.ISLAND_MODE, null),
+                        prefs.getBoolean(PhoneDisplay.ISLAND, false));
+                PhoneDisplay islandDisplay = PhoneDisplay.fromIslandMode(islandMode);
+                PhoneDisplay chosen = islandDisplay != null ? islandDisplay
+                        : Device.phoneDisplay(c, prefs.getInt(PhoneDisplay.WIDTH, 390), quality);
+                display = chosen.effective(extra);
             } catch (IllegalArgumentException e) {
                 return launchFailed(c, boot, "Invalid phone display option", e);
             }
@@ -109,8 +114,7 @@ final class Kernel {
                 else Log.w(TAG, "could not refresh MobileGestalt scale");
             }
             if (display != null && !extra.contains("--phone-display")) {
-                cmd.add("--phone-display");
-                cmd.add(display.spec());
+                java.util.Collections.addAll(cmd, display.kernelArgs());
             }
         } else if (device == Device.MAC) {
             int[] geom = Device.macPanelGeometry(c);
@@ -168,6 +172,7 @@ final class Kernel {
             activeMacPanelSpec = macPanelSpec;
             saveMacPanelSpec(c, macPanelSpec);
             Log.i(TAG, "booted: " + ikernel);
+            RootTuner.applyOnBoot(c.getApplicationContext());
             watchEnd(c.getApplicationContext(), process, ended, thisBoot);
             return State.RUNNING;
         } catch (IOException e) {
@@ -421,6 +426,7 @@ final class Kernel {
             } catch (InterruptedException e) {
                 return;
             }
+            RootTuner.restoreOnStop(c);
             boolean restart;
             synchronized (bootLock) {
                 if (boot != generation) return;  // a later boot owns the marker and the screen
