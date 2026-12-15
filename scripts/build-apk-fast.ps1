@@ -3,11 +3,11 @@
 # Recompiles Java/res cleanly via aapt2 + javac + d8 and reuses prebuilt native libs/assets
 # from a base CI-built APK (default: out/iDroid-0bce211/iDroid-0bce211.apk).
 param(
-    [string]$BaseApk = "out\iDroid-v0.8-official.apk",
-    [string]$FwprepSourceApk = "out\iDroid-0bce211\iDroid-0bce211.apk",
+    [string]$BaseApk = "out\iDroid-0bce211\iDroid-0bce211.apk",
+    [string]$GpuSourceApk = "out\iDroid-v0.8-official.apk",
     [string]$OutApk = "out\iDroid-xiaomi18pm-local.apk",
     [string]$VersionName = "0.8-x18pm",
-    [int]$VersionCode = 80109,
+    [int]$VersionCode = 80110,
     [string]$SdkRoot = "C:\Android\Sdk",
     [string]$JavaHome = "C:\Program Files\Eclipse Adoptium\jdk-17.0.20.101-hotspot",
     [switch]$Install
@@ -76,13 +76,13 @@ try {
     $sIn.CopyTo($sOut)
     $sOut.Close(); $sIn.Close()
 
-    # Copy 100% of lib/ and assets/ from pure official v0.8 BaseApk, overriding ONLY libfwprep.so
-    # (which carries `fwprep island -subtype 2622`) from FwprepSourceApk.
-    $useFwprepSrc = ($FwprepSourceApk -ne "") -and (Test-Path $FwprepSourceApk)
+    # Copy matching ikernel/panel/fwprep/daemons from BaseApk, overriding GPU stack from official v0.8.
+    $gpuOverrides = @("lib/arm64-v8a/libgpuhost.so","lib/arm64-v8a/libreims_vgpu.so","lib/arm64-v8a/libreims_vgpu_compile.so")
+    $useGpuSrc = ($GpuSourceApk -ne "") -and (Test-Path $GpuSourceApk)
     foreach ($e in $baseZip.Entries) {
         if ($e.FullName.StartsWith("lib/") -or $e.FullName.StartsWith("assets/")) {
             if ($e.FullName.EndsWith("/")) { continue }
-            if ($useFwprepSrc -and ($e.FullName -eq "lib/arm64-v8a/libfwprep.so")) { continue }
+            if ($useGpuSrc -and (($gpuOverrides -contains $e.FullName) -or $e.FullName.StartsWith("assets/gpu/"))) { continue }
             $existing = $outZip.GetEntry($e.FullName)
             if ($existing) { $existing.Delete() }
             $level = if ($e.FullName.EndsWith(".so")) { [System.IO.Compression.CompressionLevel]::NoCompression } else { [System.IO.Compression.CompressionLevel]::Optimal }
@@ -92,21 +92,24 @@ try {
             $outS.Close(); $inS.Close()
         }
     }
-    if ($useFwprepSrc) {
-        Write-Host "    Using libfwprep.so (island support) from $FwprepSourceApk"
-        $fwZip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $FwprepSourceApk).Path)
+    if ($useGpuSrc) {
+        Write-Host "    Using stable GPU stack from $GpuSourceApk"
+        $gpuZip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $GpuSourceApk).Path)
         try {
-            $fe = $fwZip.GetEntry("lib/arm64-v8a/libfwprep.so")
-            if ($fe) {
-                $existing = $outZip.GetEntry($fe.FullName)
-                if ($existing) { $existing.Delete() }
-                $ne = $outZip.CreateEntry($fe.FullName, [System.IO.Compression.CompressionLevel]::NoCompression)
-                $inS = $fe.Open(); $outS = $ne.Open()
-                $inS.CopyTo($outS)
-                $outS.Close(); $inS.Close()
+            foreach ($e in $gpuZip.Entries) {
+                if (($gpuOverrides -contains $e.FullName) -or $e.FullName.StartsWith("assets/gpu/")) {
+                    if ($e.FullName.EndsWith("/")) { continue }
+                    $existing = $outZip.GetEntry($e.FullName)
+                    if ($existing) { $existing.Delete() }
+                    $level = if ($e.FullName.EndsWith(".so")) { [System.IO.Compression.CompressionLevel]::NoCompression } else { [System.IO.Compression.CompressionLevel]::Optimal }
+                    $ne = $outZip.CreateEntry($e.FullName, $level)
+                    $inS = $e.Open(); $outS = $ne.Open()
+                    $inS.CopyTo($outS)
+                    $outS.Close(); $inS.Close()
+                }
             }
         } finally {
-            $fwZip.Dispose()
+            $gpuZip.Dispose()
         }
     }
     # Add compiled libevdevtouch.so (uncompressed for direct exec from nativeLibraryDir)
